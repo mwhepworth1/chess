@@ -6,6 +6,7 @@ import dataaccess.*;
 import dataaccess.sql.*;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
+import server.websocket.WebSocketHandler;
 import service.*;
 
 import java.util.Map;
@@ -39,6 +40,13 @@ public class Server {
         javalin.post("/game", gameHandler::createGame);
         javalin.get("/game", gameHandler::listGames);
         javalin.put("/game", gameHandler::joinGame);
+
+        WebSocketHandler webSocketHandler = new WebSocketHandler(gameDAO, authDAO);
+        javalin.ws("/ws", ws -> {
+            ws.onConnect(webSocketHandler);
+            ws.onMessage(webSocketHandler);
+            ws.onClose(webSocketHandler);
+        });
 
         javalin.exception(BadRequestException.class, (e, ctx) -> sendError(ctx, 400, e.getMessage()));
         javalin.exception(JsonSyntaxException.class, (e, ctx) -> sendError(ctx, 400, "Error: bad request"));
