@@ -10,9 +10,13 @@ import io.javalin.websocket.WsConnectContext;
 import io.javalin.websocket.WsConnectHandler;
 import io.javalin.websocket.WsMessageContext;
 import io.javalin.websocket.WsMessageHandler;
+import model.AuthData;
+import model.GameData;
 import org.eclipse.jetty.websocket.api.Session;
 import websocket.commands.UserGameCommand;
 import websocket.messages.ErrorMessage;
+import websocket.messages.LoadGameMessage;
+import websocket.messages.NotificationMessage;
 
 public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsCloseHandler {
 
@@ -39,6 +43,11 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
             if (command == null || command.getCommandType() == null) {
                 throw new JsonSyntaxException("missing commandType");
             }
+            switch (command.getCommandType()) {
+                case CONNECT -> connect(session, command);
+                case LEAVE -> leave(session, command);
+                default -> throw new Exception("unsupported command");
+            }
         } catch (JsonSyntaxException e) {
             connections.send(session, new ErrorMessage("Error: invalid command"));
         } catch (Exception e) {
@@ -49,5 +58,59 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
     @Override
     public void handleClose(WsCloseContext ctx) {
         connections.remove(ctx.session);
+    }
+
+    private void connect(Session session, UserGameCommand command) throws Exception {
+        AuthData auth = validateAuth(command);
+        GameData game = validateGame(command);
+        String username = auth.username();
+
+        connections.add(game.gameID(), session);
+        connections.send(session, new LoadGameMessage(game.game()));
+
+        String role;
+        if (username.equals(game.whiteUsername())) {
+            role = "the white player";
+        } else if (username.equals(game.blackUsername())) {
+            role = "the black player";
+        } else {
+            role = "an observer";
+        }
+        connections.broadcast(game.gameID(), new NotificationMessage(username + " joined the game as " + role), session);
+    }
+
+    private void leave(Session session, UserGameCommand command) throws Exception {
+        AuthData auth = validateAuth(command);
+        GameData game = validateGame(command);
+        String username = auth.username();
+
+        connections.remove(game.gameID(), session);
+
+        if (username.equals(game.whiteUsername())) {
+            gameDAO.updateGame(new GameData(game.gameID(), null, game.blackUsername(), game.gameName(), game.game()));
+        } else if (username.equals(game.blackUsername())) {
+            gameDAO.updateGame(new GameData(game.gameID(), game.whiteUsername(), null, game.gameName(), game.game()));
+        }
+
+        connections.broadcast(game.gameID(), new NotificationMessage(username + " left the game"), session);
+    }
+
+    private AuthData validateAuth(UserGameCommand command) throws Exception {
+        AuthData auth = authDAO.getAuth(command.getAuthToken());
+        if (auth == null) {
+            throw new Exception("unauthorized");
+        }
+        return auth;
+    }
+
+    private GameData validateGame(UserGameCommand command) throws Exception {
+        if (command.getGameID() == null) {
+            throw new Exception("bad game ID");
+        }
+        GameData game = gameDAO.getGame(command.getGameID());
+        if (game == null) {
+            throw new Exception("bad game ID");
+        }
+        return game;
     }
 }
