@@ -30,6 +30,8 @@ public class ChessGame {
     // En Passant
     private ChessMove lastMove;
 
+    private boolean gameOver;
+
     public ChessGame() {
         activeBoard.resetBoard();
         activeColor = TeamColor.WHITE;
@@ -59,6 +61,14 @@ public class ChessGame {
      */
     public void setTeamTurn(TeamColor team) {
         activeColor = team;
+    }
+
+    public boolean isGameOver() {
+        return gameOver;
+    }
+
+    public void setGameOver(boolean gameOver) {
+        this.gameOver = gameOver;
     }
 
     /**
