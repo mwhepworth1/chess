@@ -1,6 +1,8 @@
 package server.websocket;
 
 import chess.ChessGame;
+import chess.ChessMove;
+import chess.ChessPosition;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
 import dataaccess.AuthDAO;
@@ -116,6 +118,19 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
         if (command.getMove() == null) {
             throw new Exception("no move provided");
         }
+
+        ChessMove move = command.getMove();
+        chessGame.makeMove(move);
+        gameDAO.updateGame(game);
+
+        connections.broadcast(game.gameID(), new LoadGameMessage(chessGame), null);
+        String description = auth.username() + " moved " + squareName(move.getStartPosition())
+                + " to " + squareName(move.getEndPosition());
+        connections.broadcast(game.gameID(), new NotificationMessage(description), session);
+    }
+
+    private String squareName(ChessPosition position) {
+        return "" + (char) ('a' + position.getColumn() - 1) + position.getRow();
     }
 
     private ChessGame.TeamColor playerColor(String username, GameData game) {
