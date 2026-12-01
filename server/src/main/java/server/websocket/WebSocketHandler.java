@@ -1,5 +1,6 @@
 package server.websocket;
 
+import chess.ChessGame;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
 import dataaccess.AuthDAO;
@@ -13,6 +14,7 @@ import io.javalin.websocket.WsMessageHandler;
 import model.AuthData;
 import model.GameData;
 import org.eclipse.jetty.websocket.api.Session;
+import websocket.commands.MakeMoveCommand;
 import websocket.commands.UserGameCommand;
 import websocket.messages.ErrorMessage;
 import websocket.messages.LoadGameMessage;
@@ -45,6 +47,7 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
             }
             switch (command.getCommandType()) {
                 case CONNECT -> connect(session, command);
+                case MAKE_MOVE -> makeMove(session, gson.fromJson(ctx.message(), MakeMoveCommand.class));
                 case LEAVE -> leave(session, command);
                 default -> throw new Exception("unsupported command");
             }
@@ -93,6 +96,36 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
         }
 
         connections.broadcast(game.gameID(), new NotificationMessage(username + " left the game"), session);
+    }
+
+    private void makeMove(Session session, MakeMoveCommand command) throws Exception {
+        AuthData auth = validateAuth(command);
+        GameData game = validateGame(command);
+        ChessGame chessGame = game.game();
+
+        if (chessGame.isGameOver()) {
+            throw new Exception("the game is over");
+        }
+        ChessGame.TeamColor color = playerColor(auth.username(), game);
+        if (color == null) {
+            throw new Exception("observers cannot make moves");
+        }
+        if (color != chessGame.getTeamTurn()) {
+            throw new Exception("it is not your turn");
+        }
+        if (command.getMove() == null) {
+            throw new Exception("no move provided");
+        }
+    }
+
+    private ChessGame.TeamColor playerColor(String username, GameData game) {
+        if (username.equals(game.whiteUsername())) {
+            return ChessGame.TeamColor.WHITE;
+        }
+        if (username.equals(game.blackUsername())) {
+            return ChessGame.TeamColor.BLACK;
+        }
+        return null;
     }
 
     private AuthData validateAuth(UserGameCommand command) throws Exception {
