@@ -121,12 +121,32 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
 
         ChessMove move = command.getMove();
         chessGame.makeMove(move);
+
+        ChessGame.TeamColor opponent = chessGame.getTeamTurn();
+        String opponentName = opponent == ChessGame.TeamColor.WHITE ? game.whiteUsername() : game.blackUsername();
+        if (opponentName == null) {
+            opponentName = opponent.toString().toLowerCase();
+        }
+        String status = null;
+        if (chessGame.isInCheckmate(opponent)) {
+            status = opponentName + " is in checkmate. Game over.";
+            chessGame.setGameOver(true);
+        } else if (chessGame.isInStalemate(opponent)) {
+            status = opponentName + " is in stalemate. Game over.";
+            chessGame.setGameOver(true);
+        } else if (chessGame.isInCheck(opponent)) {
+            status = opponentName + " is in check";
+        }
+
         gameDAO.updateGame(game);
 
         connections.broadcast(game.gameID(), new LoadGameMessage(chessGame), null);
         String description = auth.username() + " moved " + squareName(move.getStartPosition())
                 + " to " + squareName(move.getEndPosition());
         connections.broadcast(game.gameID(), new NotificationMessage(description), session);
+        if (status != null) {
+            connections.broadcast(game.gameID(), new NotificationMessage(status), null);
+        }
     }
 
     private String squareName(ChessPosition position) {
