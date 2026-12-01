@@ -51,7 +51,7 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
                 case CONNECT -> connect(session, command);
                 case MAKE_MOVE -> makeMove(session, gson.fromJson(ctx.message(), MakeMoveCommand.class));
                 case LEAVE -> leave(session, command);
-                default -> throw new Exception("unsupported command");
+                case RESIGN -> resign(command);
             }
         } catch (JsonSyntaxException e) {
             connections.send(session, new ErrorMessage("Error: invalid command"));
@@ -147,6 +147,24 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
         if (status != null) {
             connections.broadcast(game.gameID(), new NotificationMessage(status), null);
         }
+    }
+
+    private void resign(UserGameCommand command) throws Exception {
+        AuthData auth = validateAuth(command);
+        GameData game = validateGame(command);
+        ChessGame chessGame = game.game();
+
+        if (playerColor(auth.username(), game) == null) {
+            throw new Exception("observers cannot resign");
+        }
+        if (chessGame.isGameOver()) {
+            throw new Exception("the game is already over");
+        }
+
+        chessGame.setGameOver(true);
+        gameDAO.updateGame(game);
+
+        connections.broadcast(game.gameID(), new NotificationMessage(auth.username() + " resigned. Game over."), null);
     }
 
     private String squareName(ChessPosition position) {
