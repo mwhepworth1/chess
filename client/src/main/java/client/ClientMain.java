@@ -4,8 +4,9 @@ import ui.Repl;
 
 public class ClientMain {
     public static void main(String[] args) {
-        ServerFacade facade = new ServerFacade(8080);
-        Repl repl = new Repl(facade);
+        int port = 8080;
+        ServerFacade facade = new ServerFacade(port);
+        Repl repl = new Repl(facade, port);
         repl.run();
     }
 }

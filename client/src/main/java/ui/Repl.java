@@ -1,10 +1,15 @@
 package ui;
 
-import chess.ChessBoard;
 import chess.ChessGame;
 import client.ResponseException;
 import client.ServerFacade;
+import client.websocket.ServerMessageObserver;
+import client.websocket.WebsocketCommunicator;
 import model.*;
+import websocket.messages.ErrorMessage;
+import websocket.messages.LoadGameMessage;
+import websocket.messages.NotificationMessage;
+import websocket.messages.ServerMessage;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,9 +17,10 @@ import java.util.Scanner;
 
 import static ui.EscapeSequences.*;
 
-public class Repl {
+public class Repl implements ServerMessageObserver {
 
     private final ServerFacade facade;
+    private final int port;
     private final Scanner scanner = new Scanner(System.in);
 
     // authToken is null when logged out
@@ -25,8 +31,14 @@ public class Repl {
     // games from the most recent "list", so "play 2" can find the real game ID
     private List<GameData> lastListedGames = null;
 
-    public Repl(ServerFacade facade) {
+    private WebsocketCommunicator ws = null;
+    private int gameID;
+    private ChessGame.TeamColor playerColor;
+    private volatile ChessGame currentGame;
+
+    public Repl(ServerFacade facade, int port) {
         this.facade = facade;
+        this.port = port;
     }
 
     public void run() {
@@ -47,6 +59,8 @@ public class Repl {
             try {
                 if (authToken == null) {
                     handlePreloginCommand(words);
+                } else if (ws != null) {
+                    handleGameplayCommand(words);
                 } else {
                     handlePostloginCommand(words);
                 }
@@ -61,6 +75,9 @@ public class Repl {
     private void printPrompt() {
         if (authToken == null) {
             System.out.print("\n[LOGGED_OUT] >>> ");
+        } else if (ws != null) {
+            String role = (playerColor == null) ? "OBSERVING" : playerColor.toString();
+            System.out.print("\n[" + username + " - " + role + "] >>> ");
         } else {
             System.out.print("\n[" + username + "] >>> ");
         }
@@ -263,7 +280,7 @@ public class Repl {
         }
         if (username.equals(currentPlayer)) {
             System.out.println("Rejoining \"" + game.gameName() + "\" as " + color + ".");
-            drawBoard(game, color);
+            enterGame(game, color);
             return;
         }
 
@@ -271,7 +288,7 @@ public class Repl {
             facade.joinGame(authToken, new JoinGameRequest(color, game.gameID()));
             System.out.println("Joined \"" + game.gameName() + "\" as " + color + ".");
             rememberSeat(game, color);
-            drawBoard(game, color);
+            enterGame(game, color);
         } catch (ResponseException e) {
             if (e.getStatusCode() == 403) {
                 printError("That color is already taken in this game.");
@@ -295,7 +312,7 @@ public class Repl {
         }
 
         System.out.println("Observing \"" + game.gameName() + "\".");
-        drawBoard(game, ChessGame.TeamColor.WHITE);
+        enterGame(game, null);
     }
 
     // Turns the number the user typed into a game from the last list.
@@ -340,15 +357,59 @@ public class Repl {
         return name;
     }
 
-    private void drawBoard(GameData game, ChessGame.TeamColor perspective) {
-        ChessBoard board;
-        if (game.game() != null) {
-            board = game.game().getBoard();
-        } else {
-            board = new ChessBoard();
-            board.resetBoard();
+    private void enterGame(GameData game, ChessGame.TeamColor color) {
+        try {
+            WebsocketCommunicator communicator = new WebsocketCommunicator(port, this);
+            gameID = game.gameID();
+            playerColor = color;
+            currentGame = null;
+            ws = communicator;
+            communicator.connect(authToken, gameID);
+        } catch (ResponseException e) {
+            ws = null;
+            printError(friendlyMessage(e));
         }
-        BoardPrinter.drawBoard(board, perspective);
+    }
+
+    private void handleGameplayCommand(String[] words) {
+        String command = words[0].toLowerCase();
+
+        switch (command) {
+            case "help" -> printGameplayHelp();
+            case "redraw" -> redrawBoard();
+            default -> printError("Unknown command. Type help to see what you can do.");
+        }
+    }
+
+    private void printGameplayHelp() {
+        System.out.println("  redraw - redraw the chess board");
+        System.out.println("  help - show this list");
+    }
+
+    private void redrawBoard() {
+        ChessGame game = currentGame;
+        if (game == null) {
+            printError("The board hasn't loaded yet.");
+            return;
+        }
+        ChessGame.TeamColor perspective = (playerColor == ChessGame.TeamColor.BLACK)
+                ? ChessGame.TeamColor.BLACK : ChessGame.TeamColor.WHITE;
+        BoardPrinter.drawBoard(game.getBoard(), perspective);
+    }
+
+    @Override
+    public void notify(ServerMessage message) {
+        System.out.println();
+        switch (message.getServerMessageType()) {
+            case LOAD_GAME -> {
+                currentGame = ((LoadGameMessage) message).getGame();
+                redrawBoard();
+            }
+            case NOTIFICATION -> System.out.println(SET_TEXT_COLOR_BLUE
+                    + ((NotificationMessage) message).getMessage() + RESET_TEXT_COLOR);
+            case ERROR -> printError(((ErrorMessage) message).getErrorMessage());
+        }
+        printPrompt();
     }
 
 
