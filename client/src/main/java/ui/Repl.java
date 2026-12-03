@@ -2,6 +2,7 @@ package ui;
 
 import chess.ChessGame;
 import chess.ChessMove;
+import chess.ChessPiece;
 import chess.ChessPosition;
 import client.ResponseException;
 import client.ServerFacade;
@@ -380,6 +381,9 @@ public class Repl implements ServerMessageObserver {
             case "help" -> printGameplayHelp();
             case "redraw" -> redrawBoard();
             case "highlight" -> highlightMoves(words);
+            case "move" -> makeMove(words);
+            case "resign" -> resign();
+            case "leave" -> leaveGame();
             default -> printError("Unknown command. Type help to see what you can do.");
         }
     }
@@ -387,7 +391,105 @@ public class Repl implements ServerMessageObserver {
     private void printGameplayHelp() {
         System.out.println("  redraw - redraw the chess board");
         System.out.println("  highlight <SQUARE> - show legal moves for the piece on a square, e.g. highlight e2");
+        if (playerColor != null) {
+            System.out.println("  move <FROM> <TO> [PROMOTION] - make a move, e.g. move e2 e4 or move e7 e8 queen");
+            System.out.println("  resign - give up the game");
+        }
+        System.out.println("  leave - leave the game");
         System.out.println("  help - show this list");
+    }
+
+    private void makeMove(String[] words) {
+        if (playerColor == null) {
+            printError("Observers can't make moves.");
+            return;
+        }
+        if (words.length != 3 && words.length != 4) {
+            printError("Usage: move <FROM> <TO> [PROMOTION], e.g. move e2 e4");
+            return;
+        }
+        ChessGame game = currentGame;
+        if (game == null) {
+            printError("The board hasn't loaded yet.");
+            return;
+        }
+        ChessPosition start = parseSquare(words[1]);
+        ChessPosition end = parseSquare(words[2]);
+        if (start == null || end == null) {
+            printError("Squares must be a letter a-h and a number 1-8, like e2.");
+            return;
+        }
+
+        ChessPiece.PieceType promotion = null;
+        if (words.length == 4) {
+            promotion = parsePromotion(words[3]);
+            if (promotion == null) {
+                printError("Promotion piece must be queen, rook, bishop, or knight.");
+                return;
+            }
+        } else if (isPromotingPawn(game, start, end)) {
+            printError("Your pawn is promoting. Add a piece, e.g. move "
+                    + words[1].toLowerCase() + " " + words[2].toLowerCase() + " queen");
+            return;
+        }
+
+        try {
+            ws.makeMove(authToken, gameID, new ChessMove(start, end, promotion));
+        } catch (ResponseException e) {
+            printError(friendlyMessage(e));
+        }
+    }
+
+    private ChessPiece.PieceType parsePromotion(String text) {
+        return switch (text.toLowerCase()) {
+            case "queen", "q" -> ChessPiece.PieceType.QUEEN;
+            case "rook", "r" -> ChessPiece.PieceType.ROOK;
+            case "bishop", "b" -> ChessPiece.PieceType.BISHOP;
+            case "knight", "n" -> ChessPiece.PieceType.KNIGHT;
+            default -> null;
+        };
+    }
+
+    private boolean isPromotingPawn(ChessGame game, ChessPosition start, ChessPosition end) {
+        ChessPiece piece = game.getBoard().getPiece(start);
+        return piece != null
+                && piece.getPieceType() == ChessPiece.PieceType.PAWN
+                && (end.getRow() == 1 || end.getRow() == 8);
+    }
+
+    private void resign() {
+        if (playerColor == null) {
+            printError("Observers can't resign.");
+            return;
+        }
+        System.out.print("Are you sure you want to resign? (yes/no) ");
+        if (!scanner.hasNextLine()) {
+            return;
+        }
+        String answer = scanner.nextLine().trim().toLowerCase();
+        if (!answer.equals("yes") && !answer.equals("y")) {
+            System.out.println("Resign cancelled.");
+            return;
+        }
+
+        try {
+            ws.resign(authToken, gameID);
+        } catch (ResponseException e) {
+            printError(friendlyMessage(e));
+        }
+    }
+
+    private void leaveGame() {
+        try {
+            ws.leave(authToken, gameID);
+            ws.close();
+        } catch (ResponseException e) {
+            printError(friendlyMessage(e));
+        }
+        ws = null;
+        playerColor = null;
+        currentGame = null;
+        System.out.println("You left the game.");
     }
 
     private void redrawBoard() {
