@@ -1,6 +1,8 @@
 package ui;
 
 import chess.ChessGame;
+import chess.ChessMove;
+import chess.ChessPosition;
 import client.ResponseException;
 import client.ServerFacade;
 import client.websocket.ServerMessageObserver;
@@ -377,12 +379,14 @@ public class Repl implements ServerMessageObserver {
         switch (command) {
             case "help" -> printGameplayHelp();
             case "redraw" -> redrawBoard();
+            case "highlight" -> highlightMoves(words);
             default -> printError("Unknown command. Type help to see what you can do.");
         }
     }
 
     private void printGameplayHelp() {
         System.out.println("  redraw - redraw the chess board");
+        System.out.println("  highlight <SQUARE> - show legal moves for the piece on a square, e.g. highlight e2");
         System.out.println("  help - show this list");
     }
 
@@ -392,9 +396,53 @@ public class Repl implements ServerMessageObserver {
             printError("The board hasn't loaded yet.");
             return;
         }
-        ChessGame.TeamColor perspective = (playerColor == ChessGame.TeamColor.BLACK)
-                ? ChessGame.TeamColor.BLACK : ChessGame.TeamColor.WHITE;
-        BoardPrinter.drawBoard(game.getBoard(), perspective);
+        BoardPrinter.drawBoard(game.getBoard(), boardPerspective());
+    }
+
+    private void highlightMoves(String[] words) {
+        if (words.length != 2) {
+            printError("Usage: highlight <SQUARE>, e.g. highlight e2");
+            return;
+        }
+        ChessGame game = currentGame;
+        if (game == null) {
+            printError("The board hasn't loaded yet.");
+            return;
+        }
+        ChessPosition position = parseSquare(words[1]);
+        if (position == null) {
+            printError("\"" + words[1] + "\" is not a square. Use a letter a-h and a number 1-8, like e2.");
+            return;
+        }
+        if (game.getBoard().getPiece(position) == null) {
+            printError("There's no piece on " + words[1].toLowerCase() + ".");
+            return;
+        }
+
+        List<ChessPosition> targets = new ArrayList<>();
+        for (ChessMove move : game.validMoves(position)) {
+            targets.add(move.getEndPosition());
+        }
+        BoardPrinter.drawBoard(game.getBoard(), boardPerspective(), position, targets);
+        if (targets.isEmpty()) {
+            System.out.println("That piece has no legal moves.");
+        }
+    }
+
+    private ChessPosition parseSquare(String text) {
+        if (text.length() != 2) {
+            return null;
+        }
+        char file = Character.toLowerCase(text.charAt(0));
+        char rank = text.charAt(1);
+        if (file < 'a' || file > 'h' || rank < '1' || rank > '8') {
+            return null;
+        }
+        return new ChessPosition(rank - '0', file - 'a' + 1);
+    }
+
+    private ChessGame.TeamColor boardPerspective() {
+        return (playerColor == ChessGame.TeamColor.BLACK) ? ChessGame.TeamColor.BLACK : ChessGame.TeamColor.WHITE;
     }
 
     @Override

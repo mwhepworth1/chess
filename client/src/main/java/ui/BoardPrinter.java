@@ -5,6 +5,9 @@ import chess.ChessGame;
 import chess.ChessPiece;
 import chess.ChessPosition;
 
+import java.util.Collection;
+import java.util.Set;
+
 import static ui.EscapeSequences.*;
 
 public class BoardPrinter {
@@ -16,11 +19,18 @@ public class BoardPrinter {
     private static final String BORDER_TEXT = SET_TEXT_COLOR_WHITE;
     private static final String WHITE_PIECE_TEXT = SET_TEXT_COLOR_WHITE;
     private static final String BLACK_PIECE_TEXT = SET_TEXT_COLOR_BLACK;
+    private static final String SELECTED_SQUARE = SET_BG_COLOR_YELLOW;
+    private static final String MOVE_SQUARE = SET_BG_COLOR_BLUE;
 
     private static final String[] COLUMN_LETTERS = {"a", "b", "c", "d", "e", "f", "g", "h"};
 
     // Draws the board. WHITE puts a1 in the bottom left, BLACK puts a1 in the top right.
     public static void drawBoard(ChessBoard board, ChessGame.TeamColor perspective) {
+        drawBoard(board, perspective, null, Set.of());
+    }
+
+    public static void drawBoard(ChessBoard board, ChessGame.TeamColor perspective,
+                                 ChessPosition selected, Collection<ChessPosition> highlights) {
         boolean whiteView = (perspective == ChessGame.TeamColor.WHITE);
 
         System.out.println();
@@ -33,7 +43,7 @@ public class BoardPrinter {
             } else {
                 row = 1 + i;   // 1, 2, ... 8
             }
-            drawRow(board, row, whiteView);
+            drawRow(board, row, whiteView, selected, highlights);
         }
 
         drawColumnLetters(whiteView);
@@ -56,7 +66,8 @@ public class BoardPrinter {
         endLine();
     }
 
-    private static void drawRow(ChessBoard board, int row, boolean whiteView) {
+    private static void drawRow(ChessBoard board, int row, boolean whiteView,
+                                ChessPosition selected, Collection<ChessPosition> highlights) {
         // row number on the left
         System.out.print(BORDER + BORDER_TEXT + " " + row + " ");
 
@@ -69,13 +80,18 @@ public class BoardPrinter {
             }
 
             // a square is light when row + col is odd (so a1 is dark, h1 and a8 are light)
-            if ((row + col) % 2 == 1) {
+            ChessPosition position = new ChessPosition(row, col);
+            if (position.equals(selected)) {
+                System.out.print(SELECTED_SQUARE);
+            } else if (highlights.contains(position)) {
+                System.out.print(MOVE_SQUARE);
+            } else if ((row + col) % 2 == 1) {
                 System.out.print(LIGHT_SQUARE);
             } else {
                 System.out.print(DARK_SQUARE);
             }
 
-            ChessPiece piece = board.getPiece(new ChessPosition(row, col));
+            ChessPiece piece = board.getPiece(position);
             System.out.print(getPieceSymbol(piece));
         }
 
