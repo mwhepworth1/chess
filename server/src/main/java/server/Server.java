@@ -9,6 +9,7 @@ import io.javalin.http.Context;
 import server.websocket.WebSocketHandler;
 import service.*;
 
+import java.time.Duration;
 import java.util.Map;
 
 public class Server {
@@ -22,7 +23,10 @@ public class Server {
             throw new RuntimeException("Unable to initialize database", ex);
         }
 
-        javalin = Javalin.create(config -> config.staticFiles.add("web"));
+        javalin = Javalin.create(config -> {
+            config.staticFiles.add("web");
+            config.jetty.modifyWebSocketServletFactory(factory -> factory.setIdleTimeout(Duration.ofHours(1)));
+        });
 
         // Register your endpoints and exception handlers here.
         UserDAO userDAO = new SqlUserDAO();

@@ -83,7 +83,7 @@ public class WebsocketCommunicator extends Endpoint {
     private void send(UserGameCommand command) throws ResponseException {
         try {
             session.getBasicRemote().sendText(gson.toJson(command));
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
             throw new ResponseException(0, "Error: unable to reach the game server");
         }
     }
